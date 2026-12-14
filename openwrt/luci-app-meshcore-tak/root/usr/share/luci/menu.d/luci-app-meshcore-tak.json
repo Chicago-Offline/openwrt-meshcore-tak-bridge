@@ -1,0 +1,18 @@
+{
+	"admin/services/meshcore-tak": {
+		"title": "MeshCore TAK Bridge",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "meshcore-tak/settings"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-meshcore-tak"
+			],
+			"uci": {
+				"meshcore-tak": true
+			}
+		}
+	}
+}

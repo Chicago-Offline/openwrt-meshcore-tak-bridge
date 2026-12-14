@@ -1,0 +1,20 @@
+{
+	"luci-app-meshcore-tak": {
+		"description": "Grant access to the MeshCore TAK bridge configuration",
+		"read": {
+			"uci": [
+				"meshcore-tak"
+			],
+			"ubus": {
+				"service": [
+					"list"
+				]
+			}
+		},
+		"write": {
+			"uci": [
+				"meshcore-tak"
+			]
+		}
+	}
+}
