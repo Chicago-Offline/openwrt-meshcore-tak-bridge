@@ -23,7 +23,7 @@ PKG_BUILD_PARALLEL:=1
 include $(INCLUDE_DIR)/package.mk
 include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
 
-GO_PKG:=github.com/Chicago-Offline/meshcore-tak-bridge
+GO_PKG:=github.com/Chicago-Offline/openwrt-meshcore-tak-bridge
 GO_PKG_LDFLAGS:=-s -w
 
 define Package/meshcore-tak-bridge
@@ -31,7 +31,7 @@ define Package/meshcore-tak-bridge
   CATEGORY:=Network
   SUBMENU:=Mesh networking
   TITLE:=MeshCore to TAK (Cursor on Target) bridge
-  URL:=https://github.com/Chicago-Offline/meshcore-tak-bridge
+  URL:=https://github.com/Chicago-Offline/openwrt-meshcore-tak-bridge
   DEPENDS:=+kmod-usb-acm
 endef
 
@@ -48,7 +48,7 @@ endef
 
 define Package/meshcore-tak-bridge/install
 	$(INSTALL_DIR) $(1)/usr/bin
-	$(INSTALL_BIN) $(GO_PKG_BUILD_BIN_DIR)/meshcore-tak-bridge $(1)/usr/bin/
+	$(INSTALL_BIN) $(GO_PKG_BUILD_BIN_DIR)/openwrt-meshcore-tak-bridge $(1)/usr/bin/meshcore-tak-bridge
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/meshcore-tak.init $(1)/etc/init.d/meshcore-tak
 	$(INSTALL_DIR) $(1)/etc/config

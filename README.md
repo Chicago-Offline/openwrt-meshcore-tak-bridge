@@ -1,10 +1,20 @@
-# meshcore-tak-bridge (OpenWrt)
+# openwrt-meshcore-tak-bridge
 
 Serves Cursor on Target to ATAK/WinTAK clients from a MeshCore companion radio
 attached to an OpenWrt router over USB CDC-ACM.
 
 One radio feeds every client on the WLAN. This is the router model, not the
 Android-loopback model the reference implementation uses.
+
+> **Not the same project as [Colorado-Mesh/meshcore-tak-bridge](https://github.com/Colorado-Mesh/meshcore-tak-bridge).**
+> That one is an Android app in Kotlin: it runs on the phone next to ATAK, holds
+> its own radio, and serves CoT over `127.0.0.1` to that one device.
+> This is a Go daemon on the router — no JVM, a 2.3 MB static aarch64 binary, and
+> one radio covering every ATAK client on the WLAN instead of one radio per person.
+> The marker mapping is ported from theirs so the two agree on the map.
+
+The installed binary, procd service and UCI config stay `meshcore-tak-bridge`:
+the `openwrt-` prefix names the project and is redundant once you are on the router.
 
 Marker mapping is ported from `Colorado-Mesh/meshcore-kotlin`
 (`MeshPicture` / `CotEvents`), GPL-3.0-or-later.
