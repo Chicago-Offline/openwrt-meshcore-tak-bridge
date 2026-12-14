@@ -60,6 +60,7 @@ start_bridge() {
 	append_arg "$cfg" app_name      -app-name       'tak'
 	append_arg "$cfg" udp           -udp
 	append_arg "$cfg" udp_iface     -udp-iface
+	append_arg "$cfg" udp_format    -udp-format
 	append_arg "$cfg" udp_ttl       -udp-ttl
 	append_arg "$cfg" udp_interval  -udp-interval
 	append_arg "$cfg" udp_pace      -udp-pace

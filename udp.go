@@ -41,12 +41,13 @@ const (
 type UdpSender struct {
 	conn     *net.UDPConn
 	addr     *net.UDPAddr
+	format   string
 	interval time.Duration
 	pace     time.Duration
 }
 
 // NewUdpSender dials the group and pins the egress interface.
-func NewUdpSender(addr, ifname string, ttl int, interval, pace time.Duration) (*UdpSender, error) {
+func NewUdpSender(addr, ifname, format string, ttl int, interval, pace time.Duration) (*UdpSender, error) {
 	ua, err := net.ResolveUDPAddr("udp4", addr)
 	if err != nil {
 		return nil, fmt.Errorf("resolve %s: %w", addr, err)
@@ -71,7 +72,7 @@ func NewUdpSender(addr, ifname string, ttl int, interval, pace time.Duration) (*
 		log.Printf("udp: %s is not a multicast group, sending unicast", ua.IP)
 	}
 
-	return &UdpSender{conn: c, addr: ua, interval: interval, pace: pace}, nil
+	return &UdpSender{conn: c, addr: ua, format: format, interval: interval, pace: pace}, nil
 }
 
 func configureMulticast(c *net.UDPConn, ifname string, ttl int) error {
@@ -132,22 +133,48 @@ func configureMulticast(c *net.UDPConn, ifname string, ttl int) error {
 	return serr
 }
 
-// Send writes each event as its own datagram, paced.
-func (u *UdpSender) Send(evs ...string) {
-	for _, ev := range evs {
-		if len(ev) > maxDatagram {
-			log.Printf("udp: skipping %d byte event, over %d byte datagram limit", len(ev), maxDatagram)
-			continue
-		}
-		u.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		if _, err := u.conn.Write([]byte(ev)); err != nil {
-			log.Printf("udp: write: %v", err)
-			return
-		}
-		if u.pace > 0 {
-			time.Sleep(u.pace)
+// encode renders one marker in the configured wire format(s). "both" exists for
+// mixed fleets: a legacy XML-only client and a modern protobuf client can share
+// one group, at the cost of two datagrams per marker.
+func (u *UdpSender) encode(m MarkerSpec, now time.Time) [][]byte {
+	switch u.format {
+	case fmtXML:
+		return [][]byte{[]byte(Marker(m, now))}
+	case fmtBoth:
+		return [][]byte{MarkerProto(m, now), []byte(Marker(m, now))}
+	default:
+		return [][]byte{MarkerProto(m, now)}
+	}
+}
+
+// SendSpecs encodes and writes markers, one event per datagram, paced.
+func (u *UdpSender) SendSpecs(ms ...MarkerSpec) int {
+	now := time.Now()
+	n := 0
+	for _, m := range ms {
+		for _, dg := range u.encode(m, now) {
+			if u.write(dg) {
+				n++
+			}
 		}
 	}
+	return n
+}
+
+func (u *UdpSender) write(dg []byte) bool {
+	if len(dg) > maxDatagram {
+		log.Printf("udp: skipping %d byte event, over %d byte datagram limit", len(dg), maxDatagram)
+		return false
+	}
+	u.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+	if _, err := u.conn.Write(dg); err != nil {
+		log.Printf("udp: write: %v", err)
+		return false
+	}
+	if u.pace > 0 {
+		time.Sleep(u.pace)
+	}
+	return true
 }
 
 // Loop re-sends the whole picture on an interval.
@@ -155,17 +182,18 @@ func (u *UdpSender) Send(evs ...string) {
 // UDP has no connections, so there is no "client connected" moment at which to
 // send a backlog: a handset that joins the WLAN mid-sweep simply waits for the
 // next one. Keep the interval well inside the 10 minute CoT stale window.
-func (u *UdpSender) Loop(dump func() []string) {
+func (u *UdpSender) Loop(dump func() []MarkerSpec) {
 	t := time.NewTicker(u.interval)
 	defer t.Stop()
 	for range t.C {
-		evs := dump()
-		if len(evs) == 0 {
+		ms := dump()
+		if len(ms) == 0 {
 			continue
 		}
 		start := time.Now()
-		u.Send(evs...)
-		log.Printf("udp: swept %d markers to %s in %s", len(evs), u.addr, time.Since(start).Round(time.Millisecond))
+		n := u.SendSpecs(ms...)
+		log.Printf("udp: swept %d markers (%d %s datagrams) to %s in %s",
+			len(ms), n, u.format, u.addr, time.Since(start).Round(time.Millisecond))
 	}
 }
 

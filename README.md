@@ -84,12 +84,40 @@ Both outputs can run at once. `-listen ""` disables TCP and leaves multicast onl
 `option udp_ttl '1'` keeps traffic on the local link, which is almost always what you
 want; raise it only to deliberately cross a router.
 
-### Note: ATAK mesh SA is protobuf, this is XML
+### 🔴 The mesh SA group is protobuf, not XML
 
-Handsets on that group announce themselves using TAK Protocol Version 1 (protobuf),
-not XML. ATAK accepts both, and plain XML CoT is what this sends. If a future ATAK
-rejects XML on the mesh port, the fix is a protobuf encoder behind the same flag --
-the marker mapping does not change.
+This is the fourth thing, and it is the one that actually wastes the evening, because
+every symptom says the bridge is working.
+
+ATAK 5.x speaks **TAK Protocol Version 1** -- protobuf behind a `bf 01 bf` magic header
+-- on the SA group. A plain CoT XML datagram is **silently discarded**: no parse error,
+no warning, nothing in the ATAK log. Here the UDP sweep was confirmed on the wire with
+tcpdump on both radios, 313 unique UIDs, zero loss, correct group and port, and ATAK
+still showed an empty map.
+
+`udp_format` picks the encoding:
+
+| value | meaning |
+|---|---|
+| `protobuf` | **default.** TAK Protocol v1. What ATAK 5.x expects. |
+| `xml` | legacy CoT XML. Older clients, and readable in tcpdump. |
+| `both` | every marker sent twice, once per format. Doubles airtime; mixed fleets only. |
+
+The TCP listener is always XML -- TAK Server negotiates protobuf over a stream, and
+that handshake is not implemented here.
+
+The schema in `proto.go` was recovered by capturing a real ATAK 5.8.0.10 self-SA
+datagram and decoding it field by field, so the field numbers are observed rather than
+guessed. Two traps worth repeating:
+
+- `sendTime` / `startTime` / `staleTime` are uint64 varints in **epoch milliseconds**,
+  not the ISO-8601 strings the XML carries. Seconds parse happily and park every marker
+  ~56 years in the past: permanently stale, permanently invisible.
+- `lat`/`lon`/`hae`/`ce`/`le` are fixed64 **doubles**, not varints and not strings.
+
+Detail elements with no typed protobuf field (remarks, user icons) ride along in
+`Detail.xmlDetail` as raw XML, which ATAK merges back into `<detail>`. There is no
+protobuf library dependency: the message set is tiny, fixed and write-only.
 
 ## Firewall
 

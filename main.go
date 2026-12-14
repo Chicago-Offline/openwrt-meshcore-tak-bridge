@@ -63,6 +63,7 @@ func main() {
 	selfCot := flag.String("self-cot", cotInfra, "CoT type for the bridge marker")
 	udpAddr := flag.String("udp", "", "also send CoT to this UDP address (\""+atakSAGroup+"\" is ATAK's default SA group; empty = off)")
 	udpIface := flag.String("udp-iface", "", "interface to send multicast from, e.g. br-lan (required on a multi-interface router)")
+	udpFormat := flag.String("udp-format", fmtProtobuf, "UDP wire format: protobuf | xml | both (ATAK 5.x mesh SA is protobuf)")
 	udpTTL := flag.Int("udp-ttl", 1, "multicast TTL (1 = this link only)")
 	udpInterval := flag.Duration("udp-interval", 60*time.Second, "UDP full-picture sweep interval (stale is 10m)")
 	udpPace := flag.Duration("udp-pace", 5*time.Millisecond, "delay between UDP datagrams; wifi multicast drops bursts")
@@ -108,9 +109,15 @@ func main() {
 		log.Printf("tak: TCP listener disabled (-listen empty)")
 	}
 
+	switch *udpFormat {
+	case fmtXML, fmtProtobuf, fmtBoth:
+	default:
+		log.Fatalf("-udp-format must be %s, %s or %s (got %q)", fmtProtobuf, fmtXML, fmtBoth, *udpFormat)
+	}
+
 	var udp *UdpSender
 	if *udpAddr != "" {
-		u, err := NewUdpSender(*udpAddr, *udpIface, *udpTTL, *udpInterval, *udpPace)
+		u, err := NewUdpSender(*udpAddr, *udpIface, *udpFormat, *udpTTL, *udpInterval, *udpPace)
 		if err != nil {
 			log.Fatalf("udp: %v", err)
 		}
@@ -120,8 +127,8 @@ func main() {
 		if via == "" {
 			via = "kernel default route -- set -udp-iface if markers do not arrive"
 		}
-		log.Printf("udp: sending to %s via %s, ttl %d, sweep every %s", *udpAddr, via, *udpTTL, *udpInterval)
-		go udp.Loop(srv.dump)
+		log.Printf("udp: sending %s to %s via %s, ttl %d, sweep every %s", *udpFormat, *udpAddr, via, *udpTTL, *udpInterval)
+		go udp.Loop(func() []MarkerSpec { return pic.Markers(cfg, time.Now()) })
 	}
 
 	if err := s.Send(appStart(*appName)); err != nil {
@@ -181,10 +188,10 @@ func handleFrame(p []byte, pic *Picture, srv *TakServer, udp *UdpSender, cfg *Co
 		pic.PutContact(c)
 		if c.HasPosition() {
 			// Push the single changed marker immediately; do not wait for refresh.
-			ev := Marker(markerFor(c, cfg), time.Now())
-			srv.Broadcast(ev)
+			m := markerFor(c, cfg)
+			srv.Broadcast(Marker(m, time.Now()))
 			if udp != nil {
-				udp.Send(ev)
+				udp.SendSpecs(m)
 			}
 		}
 	}
