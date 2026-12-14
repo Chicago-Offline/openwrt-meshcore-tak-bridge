@@ -15,7 +15,14 @@ PKG_VERSION:=0.1.0
 PKG_RELEASE:=1
 
 PKG_LICENSE:=GPL-3.0-or-later
+PKG_LICENSE_FILES:=LICENSE
 PKG_MAINTAINER:=Chicago Offline <https://chicagooffline.com>
+
+PKG_SOURCE_PROTO:=git
+PKG_SOURCE_URL:=https://github.com/Chicago-Offline/openwrt-meshcore-tak-bridge.git
+PKG_SOURCE_DATE:=2026-12-14
+PKG_SOURCE_VERSION:=1fb5b586909143b867cdc694faafa0437d1ee619
+PKG_MIRROR_HASH:=skip
 
 PKG_BUILD_DEPENDS:=golang/host
 PKG_BUILD_PARALLEL:=1
