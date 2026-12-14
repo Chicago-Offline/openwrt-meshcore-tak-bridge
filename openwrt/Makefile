@@ -21,7 +21,7 @@ PKG_MAINTAINER:=Chicago Offline <https://chicagooffline.com>
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/Chicago-Offline/openwrt-meshcore-tak-bridge.git
 PKG_SOURCE_DATE:=2026-12-14
-PKG_SOURCE_VERSION:=31c83a51939cba4e5285939190206372f23f8980
+PKG_SOURCE_VERSION:=2e44902ae3c3e2ed9500ac7abd9bc7e54fcb3c75
 PKG_MIRROR_HASH:=skip
 
 PKG_BUILD_DEPENDS:=golang/host
