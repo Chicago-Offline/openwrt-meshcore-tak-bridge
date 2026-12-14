@@ -198,7 +198,8 @@ func handleFrame(p []byte, pic *Picture, srv *TakServer, udp *UdpSender, cfg *Co
 }
 
 func markerFor(c *Contact, cfg *Config) MarkerSpec {
-	m := MarkerSpec{UID: c.UID(), CotType: c.CotType(), Callsign: c.Name, Lat: c.Lat, Lon: c.Lon, Remarks: remarks(c)}
+	_, skewed := contactAge(c.LastAdvert, time.Now())
+	m := MarkerSpec{UID: c.UID(), CotType: c.CotType(), Callsign: c.Name, Lat: c.Lat, Lon: c.Lon, Remarks: remarks(c, skewed)}
 	if m.Callsign == "" {
 		m.Callsign = c.UID()
 	}

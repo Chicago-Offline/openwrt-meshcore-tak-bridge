@@ -207,7 +207,8 @@ func (p *Picture) Markers(cfg *Config, now time.Time) []MarkerSpec {
 		if !validPos(c.Lat, c.Lon) {
 			continue
 		}
-		if cfg.MaxAge > 0 && !c.LastAdvert.IsZero() && now.Sub(c.LastAdvert) > cfg.MaxAge {
+		age, skewed := contactAge(c.LastAdvert, now)
+		if cfg.MaxAge > 0 && !c.LastAdvert.IsZero() && age > cfg.MaxAge {
 			continue
 		}
 		m := MarkerSpec{
@@ -216,7 +217,7 @@ func (p *Picture) Markers(cfg *Config, now time.Time) []MarkerSpec {
 			Callsign: c.Name,
 			Lat:      c.Lat,
 			Lon:      c.Lon,
-			Remarks:  remarks(c),
+			Remarks:  remarks(c, skewed),
 		}
 		if m.Callsign == "" {
 			m.Callsign = c.UID()
@@ -238,6 +239,39 @@ func (p *Picture) Markers(cfg *Config, now time.Time) []MarkerSpec {
 		out = append(out, sm)
 	}
 	return out
+}
+
+// skewTolerance absorbs ordinary jitter between this bridge's clock and a node's.
+// Anything further ahead than this is a node whose RTC was never set.
+const skewTolerance = 60 * time.Second
+
+// contactAge reports how long ago a contact last adverted, clamped at zero, and
+// whether its timestamp is implausibly in the future.
+//
+// 🔴 LastAdvert comes from the SENDER's clock, so a node with an unset RTC adverts
+// a timestamp in the future. now.Sub(future) is NEGATIVE, and a negative duration
+// is never greater than a positive maxAge -- so an unclamped age filter silently
+// keeps exactly the contacts most likely to be junk, no matter how low maxAge is
+// set. Observed on the Chicago mesh 2026-12-14: six nodes adverting up to four
+// days ahead, completely immune to max_age=72h.
+//
+// Clamping to zero fails OPEN: a node whose clock is wrong is still a node the
+// radio demonstrably heard, and dropping it would hide real mesh members over a
+// cosmetic defect. The tradeoff is that a genuinely stale contact with a broken
+// clock cannot be aged out, so skewed contacts are flagged in remarks instead of
+// being hidden -- the operator can see which positions carry no usable timestamp.
+func contactAge(last, now time.Time) (age time.Duration, skewed bool) {
+	if last.IsZero() {
+		return 0, false
+	}
+	d := now.Sub(last)
+	if d < -skewTolerance {
+		return 0, true
+	}
+	if d < 0 {
+		return 0, false
+	}
+	return d, false
 }
 
 // validPos rejects both out-of-range junk and MeshCore's 0,0 "unset" sentinel.
@@ -302,7 +336,7 @@ func (p *Picture) selfMarkerLocked(cfg *Config) (MarkerSpec, bool) {
 	return MarkerSpec{UID: uid, CotType: cot, Callsign: call, Lat: lat, Lon: lon, Remarks: rem}, true
 }
 
-func remarks(c *Contact) string {
+func remarks(c *Contact, skewed bool) string {
 	var b strings.Builder
 	b.WriteString("MeshCore ")
 	b.WriteString(c.Kind())
@@ -310,6 +344,9 @@ func remarks(c *Contact) string {
 		b.WriteString(", last advert ")
 		b.WriteString(c.LastAdvert.Format("2006-01-02 15:04"))
 		b.WriteString(" UTC")
+	}
+	if skewed {
+		b.WriteString(" (clock skew: node RTC unset, age unknown)")
 	}
 	if c.OutPathLen >= 0 {
 		b.WriteString(fmt.Sprintf(", %d hop", c.OutPathLen))
