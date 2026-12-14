@@ -12,7 +12,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=meshcore-tak-bridge
 PKG_VERSION:=0.1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE
@@ -21,7 +21,7 @@ PKG_MAINTAINER:=Chicago Offline <https://chicagooffline.com>
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/Chicago-Offline/openwrt-meshcore-tak-bridge.git
 PKG_SOURCE_DATE:=2026-12-14
-PKG_SOURCE_VERSION:=2e44902ae3c3e2ed9500ac7abd9bc7e54fcb3c75
+PKG_SOURCE_VERSION:=39234e3150c61e2abe1978dc07ba219c207d42ff
 PKG_MIRROR_HASH:=skip
 
 PKG_BUILD_DEPENDS:=golang/host
