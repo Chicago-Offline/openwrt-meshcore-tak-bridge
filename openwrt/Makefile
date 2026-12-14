@@ -28,10 +28,17 @@ PKG_BUILD_DEPENDS:=golang/host
 PKG_BUILD_PARALLEL:=1
 
 include $(INCLUDE_DIR)/package.mk
-include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
 
+# GO_PKG must be set BEFORE golang-package.mk is included. That file guards its
+# Build/Configure and Build/Compile assignments behind `ifneq ($(strip $(GO_PKG)),)`,
+# evaluated at include time -- set it afterwards and the guard sees an empty value,
+# the Go build steps are never installed, and the package silently falls through to
+# OpenWrt's default `make -C $(PKG_BUILD_DIR)`, which dies with
+# "No targets specified and no makefile found" on a Go source tree.
 GO_PKG:=github.com/Chicago-Offline/openwrt-meshcore-tak-bridge
 GO_PKG_LDFLAGS:=-s -w
+
+include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
 
 define Package/meshcore-tak-bridge
   SECTION:=net
@@ -60,8 +67,8 @@ define Package/meshcore-tak-bridge/install
 	$(INSTALL_BIN) ./files/meshcore-tak.init $(1)/etc/init.d/meshcore-tak
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/meshcore-tak.config $(1)/etc/config/meshcore-tak
-	$(INSTALL_DIR) $(1)/etc/modules.d
-	echo "cdc-acm" > $(1)/etc/modules.d/usb-acm
+	# kmod-usb-acm (via DEPENDS) already owns etc/modules.d/usb-acm;
+	# shipping our own copy causes an apk ownership conflict on install.
 endef
 
 $(eval $(call GoBinPackage,meshcore-tak-bridge))
