@@ -1,0 +1,4 @@
+/meshcore-tak-bridge
+*.bin
+*.xml
+.DS_Store

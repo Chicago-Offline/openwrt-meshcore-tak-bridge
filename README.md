@@ -1,0 +1,117 @@
+# meshcore-tak-bridge (OpenWrt)
+
+Serves Cursor on Target to ATAK/WinTAK clients from a MeshCore companion radio
+attached to an OpenWrt router over USB CDC-ACM.
+
+One radio feeds every client on the WLAN. This is the router model, not the
+Android-loopback model the reference implementation uses.
+
+Marker mapping is ported from `Colorado-Mesh/meshcore-kotlin`
+(`MeshPicture` / `CotEvents`), GPL-3.0-or-later.
+
+## Status (verified on hardware 2026-12-14)
+
+Running on `chioff-rtr-02`, OpenWrt 25.12.6, aarch64:
+
+- 350 contacts in -> 313 markers out, 127,569 bytes of CoT
+- off-box client over the bench LAN: 313 `<event>` elements, **0 XML declarations**
+- procd instance supervised, `enable`d for boot
+- `a-f-G-I` x286 (repeaters/rooms), `a-f-G-U-C` x27 (companions)
+
+## Install
+
+```sh
+scp meshcore-tak-bridge        root@ROUTER:/usr/bin/
+scp openwrt/files/meshcore-tak.init   root@ROUTER:/etc/init.d/meshcore-tak
+scp openwrt/files/meshcore-tak.config root@ROUTER:/etc/config/meshcore-tak
+ssh root@ROUTER '
+  chmod 755 /usr/bin/meshcore-tak-bridge /etc/init.d/meshcore-tak
+  echo cdc-acm > /etc/modules.d/usb-acm        # /dev/ttyACM0 across reboots
+  uci set meshcore-tak.main.enabled=1 && uci commit meshcore-tak
+  /etc/init.d/meshcore-tak enable
+  /etc/init.d/meshcore-tak start'
+```
+
+Requires `kmod-usb-acm`. Build as a real package with `openwrt/Makefile` in an
+SDK — note 25.12+ produces an **.apk**, not an .ipk; the package manager changed.
+
+Cross-compile:
+
+```sh
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w" .
+```
+
+`go vet` on macOS fails at `syscall.TCGETS` — that constant is Linux-only and the
+file is built for the target. The linux/arm64 build is the one that matters.
+
+## Firewall
+
+ATAK clients on an AP-zoned network (here `ahwlan`, input ACCEPT) reach port 8087
+with no change.
+
+If the router's management LAN sits in a REJECT zone (on this hardware `eth0` is
+in the **wan** zone), add a scoped rule rather than opening the zone:
+
+```sh
+uci set firewall.tak_bench=rule
+uci set firewall.tak_bench.name='Allow-TAK-Bench'
+uci set firewall.tak_bench.src='wan'
+uci set firewall.tak_bench.src_ip='192.168.22.0/24'
+uci set firewall.tak_bench.proto='tcp'
+uci set firewall.tak_bench.dest_port='8087'
+uci set firewall.tak_bench.target='ACCEPT'
+uci commit firewall && /etc/init.d/firewall reload
+```
+
+## 🔴 The self marker: read before enabling
+
+`option self` defaults to **off**, deliberately.
+
+The position in a `SELF_INFO` frame is the node's **last stored advert position,
+not a live GPS fix**. A radio that has not acquired since power-up reports wherever
+it last ran.
+
+Measured on this hardware: three `SELF_INFO` reads 13 s apart were **byte-identical**
+at `37.710002,-121.924680` (Dublin, CA) while the radio sat in Illinois. Publishing
+that unconditionally plants the router 2,900 km from where it is.
+
+| mode | behaviour |
+|---|---|
+| `off` | no marker for this router (default) |
+| `fixed` | publish at `self_lat`/`self_lon`. **Correct for a fixed install.** The init script refuses to start if either is missing. |
+| `radio` | use the radio's reported position. Only if its GPS is known good; remarks are tagged "may be stale". |
+
+The same caching explains stale peers: a companion carries adverts from wherever it
+last ran (this one holds Bay Area repeaters dated 2024-09-11). `option max_age '72h'`
+hides them without touching the radio.
+
+## Protocol notes
+
+- Companion framing: host->device `0x3C` + len LE16 + payload; device->host `0x3E`.
+  No CRC. 8192 B max.
+- Serial must be opened blocking (`min 1 time 0`). busybox `stty min 0 time 10`
+  returns false silence ~1 s in, before the radio answers.
+- The TAK stream is bare `<event>` elements with **no XML declaration**. ATAK drops
+  every event after the first if declarations appear.
+- A contact at 0,0 is "unset", not the Gulf of Guinea — never plotted.
+
+## Config reference
+
+See `openwrt/files/meshcore-tak.config`; every option is commented.
+
+## License and attribution
+
+GPL-3.0-or-later. See `LICENSE`.
+
+Marker selection and CoT field mapping (`picture.go`, `cot.go`) are a Go port of
+`MeshPicture` and `CotEvents` from
+[Colorado-Mesh/meshcore-kotlin](https://github.com/Colorado-Mesh/meshcore-kotlin)
+and the design of
+[Colorado-Mesh/meshcore-tak-bridge](https://github.com/Colorado-Mesh/meshcore-tak-bridge),
+both GPL-3.0. This project is licensed GPL-3.0-or-later for that reason.
+
+UID scheme, CoT atom choice per advert type, team/role, stale and refresh timings,
+and the messageable `*:-1:stcp` endpoint all follow that upstream so markers stay
+consistent between implementations.
+
+Companion protocol: <https://docs.meshcore.io/companion_protocol/>

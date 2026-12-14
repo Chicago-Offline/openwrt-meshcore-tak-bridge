@@ -1,0 +1,61 @@
+#
+# MeshCore -> TAK bridge for OpenWrt
+#
+# Build inside an OpenWrt SDK or buildroot:
+#   cp -r openwrt <sdk>/package/meshcore-tak-bridge
+#   cd <sdk> && make package/meshcore-tak-bridge/compile V=s
+#
+# On OpenWrt 25.12+ this produces an .apk; on 23.x/24.x an .ipk. The package
+# manager differs per release -- 25.12.6 on this hardware uses apk, not opkg.
+#
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=meshcore-tak-bridge
+PKG_VERSION:=0.1.0
+PKG_RELEASE:=1
+
+PKG_LICENSE:=GPL-3.0-or-later
+PKG_MAINTAINER:=Chicago Offline <https://chicagooffline.com>
+
+PKG_BUILD_DEPENDS:=golang/host
+PKG_BUILD_PARALLEL:=1
+
+include $(INCLUDE_DIR)/package.mk
+include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
+
+GO_PKG:=github.com/Chicago-Offline/meshcore-tak-bridge
+GO_PKG_LDFLAGS:=-s -w
+
+define Package/meshcore-tak-bridge
+  SECTION:=net
+  CATEGORY:=Network
+  SUBMENU:=Mesh networking
+  TITLE:=MeshCore to TAK (Cursor on Target) bridge
+  URL:=https://github.com/Chicago-Offline/meshcore-tak-bridge
+  DEPENDS:=+kmod-usb-acm
+endef
+
+define Package/meshcore-tak-bridge/description
+  Reads a MeshCore companion radio over USB CDC-ACM and serves Cursor on Target
+  to ATAK/WinTAK clients on the LAN. Mesh contacts become CoT markers: companion
+  nodes map to person atoms, sensors to sensor atoms, repeaters and room servers
+  to installation atoms. One radio feeds every client on the network.
+endef
+
+define Package/meshcore-tak-bridge/conffiles
+/etc/config/meshcore-tak
+endef
+
+define Package/meshcore-tak-bridge/install
+	$(INSTALL_DIR) $(1)/usr/bin
+	$(INSTALL_BIN) $(GO_PKG_BUILD_BIN_DIR)/meshcore-tak-bridge $(1)/usr/bin/
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) ./files/meshcore-tak.init $(1)/etc/init.d/meshcore-tak
+	$(INSTALL_DIR) $(1)/etc/config
+	$(INSTALL_CONF) ./files/meshcore-tak.config $(1)/etc/config/meshcore-tak
+	$(INSTALL_DIR) $(1)/etc/modules.d
+	echo "cdc-acm" > $(1)/etc/modules.d/usb-acm
+endef
+
+$(eval $(call GoBinPackage,meshcore-tak-bridge))
+$(eval $(call BuildPackage,meshcore-tak-bridge))

@@ -1,0 +1,82 @@
+#!/bin/sh /etc/rc.common
+# MeshCore -> TAK (Cursor on Target) bridge
+# Reads a MeshCore companion radio over USB CDC-ACM and serves CoT to ATAK
+# clients on the LAN. One radio feeds every client; this is not the Android
+# loopback model.
+
+USE_PROCD=1
+START=95
+STOP=10
+
+PROG=/usr/bin/meshcore-tak-bridge
+
+# append_arg <uci-option> <flag> [default]
+append_arg() {
+	local v
+	config_get v "$1" "$2"
+	[ -z "$v" ] && v="$4"
+	[ -n "$v" ] && procd_append_param command "$3" "$v"
+}
+
+start_bridge() {
+	local cfg="$1"
+	local enabled device listen_addr listen_port self self_lat self_lon
+
+	config_get_bool enabled "$cfg" enabled 0
+	[ "$enabled" -eq 1 ] || return 0
+
+	config_get device "$cfg" device '/dev/ttyACM0'
+	if [ ! -c "$device" ]; then
+		logger -t meshcore-tak -p daemon.err "serial device $device not present; is kmod-usb-acm loaded?"
+		return 1
+	fi
+
+	config_get listen_addr "$cfg" listen_addr '0.0.0.0'
+	config_get listen_port "$cfg" listen_port '8087'
+
+	# Refuse to publish a self marker without coordinates. The radio's reported
+	# position is its last stored advert, not a live fix -- an unlocked GPS will
+	# plot this router wherever the node last ran.
+	config_get self "$cfg" self 'off'
+	if [ "$self" = "fixed" ]; then
+		config_get self_lat "$cfg" self_lat ''
+		config_get self_lon "$cfg" self_lon ''
+		if [ -z "$self_lat" ] || [ -z "$self_lon" ]; then
+			logger -t meshcore-tak -p daemon.err "self='fixed' needs self_lat and self_lon; refusing to start"
+			return 1
+		fi
+	fi
+
+	procd_open_instance "$cfg"
+	procd_set_param command "$PROG"
+	procd_append_param command -dev "$device"
+	procd_append_param command -listen "${listen_addr}:${listen_port}"
+	procd_append_param command -self "$self"
+
+	append_arg "$cfg" team          -team           'Cyan'
+	append_arg "$cfg" max_age       -max-age        '0'
+	append_arg "$cfg" refresh       -refresh        '5m'
+	append_arg "$cfg" poll          -poll           '60s'
+	append_arg "$cfg" app_name      -app-name       'tak'
+	append_arg "$cfg" repeater_icon -repeater-icon
+	append_arg "$cfg" room_icon     -room-icon
+	append_arg "$cfg" self_lat      -self-lat
+	append_arg "$cfg" self_lon      -self-lon
+	append_arg "$cfg" self_callsign -self-callsign
+	append_arg "$cfg" self_cot      -self-cot
+
+	procd_set_param respawn 3600 5 0
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_set_param file /etc/config/meshcore-tak
+	procd_close_instance
+}
+
+start_service() {
+	config_load meshcore-tak
+	config_foreach start_bridge bridge
+}
+
+service_triggers() {
+	procd_add_reload_trigger "meshcore-tak"
+}
