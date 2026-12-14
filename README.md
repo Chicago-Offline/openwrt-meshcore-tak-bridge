@@ -54,6 +54,43 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w" .
 `go vet` on macOS fails at `syscall.TCGETS` — that constant is Linux-only and the
 file is built for the target. The linux/arm64 build is the one that matters.
 
+## UDP multicast (no configuration on the handset)
+
+ATAK listens on the SA group `239.2.3.1:6969` by default. Point the bridge at it and
+a device just joins the WLAN -- no server entry, no certificates, no TAK Server:
+
+```
+option udp       '239.2.3.1:6969'
+option udp_iface 'br-lan'          # 🔴 see below
+```
+
+Measured on `chioff-rtr-02`: **313 markers, 313 unique UIDs, 0 lost**, one event per
+datagram, 348-473 bytes each, a full sweep in 1.75 s.
+
+Three things that will cost you an evening if you skip them:
+
+1. **One event per datagram.** ATAK treats a datagram as a single CoT event. The TCP
+   path streams `<event>` back to back; do that over UDP and everything after the
+   first is silently dropped.
+2. **Pin the egress interface.** Multicast does not pick a sensible interface on a
+   router -- the kernel may send out the WAN, where no handset will ever see it.
+   `udp_iface` sets `IP_MULTICAST_IF`. If markers never arrive, check this first.
+3. **Pace the sweep.** Wifi multicast is unacknowledged and transmitted at the lowest
+   basic rate. An unpaced burst of a few hundred datagrams loses a large share.
+   `udp_pace` defaults to 5 ms, so 313 markers take ~1.6 s.
+
+Both outputs can run at once. `-listen ""` disables TCP and leaves multicast only.
+
+`option udp_ttl '1'` keeps traffic on the local link, which is almost always what you
+want; raise it only to deliberately cross a router.
+
+### Note: ATAK mesh SA is protobuf, this is XML
+
+Handsets on that group announce themselves using TAK Protocol Version 1 (protobuf),
+not XML. ATAK accepts both, and plain XML CoT is what this sends. If a future ATAK
+rejects XML on the mesh port, the fix is a protobuf encoder behind the same flag --
+the marker mapping does not change.
+
 ## Firewall
 
 ATAK clients on an AP-zoned network (here `ahwlan`, input ACCEPT) reach port 8087

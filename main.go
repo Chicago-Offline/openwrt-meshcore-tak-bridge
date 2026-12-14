@@ -61,6 +61,11 @@ func main() {
 	selfLon := flag.Float64("self-lon", 0, "longitude for -self=fixed")
 	selfCall := flag.String("self-callsign", "", "callsign for the bridge marker (default: radio name)")
 	selfCot := flag.String("self-cot", cotInfra, "CoT type for the bridge marker")
+	udpAddr := flag.String("udp", "", "also send CoT to this UDP address (\""+atakSAGroup+"\" is ATAK's default SA group; empty = off)")
+	udpIface := flag.String("udp-iface", "", "interface to send multicast from, e.g. br-lan (required on a multi-interface router)")
+	udpTTL := flag.Int("udp-ttl", 1, "multicast TTL (1 = this link only)")
+	udpInterval := flag.Duration("udp-interval", 60*time.Second, "UDP full-picture sweep interval (stale is 10m)")
+	udpPace := flag.Duration("udp-pace", 5*time.Millisecond, "delay between UDP datagrams; wifi multicast drops bursts")
 	flag.Parse()
 
 	cfg := &Config{
@@ -97,7 +102,27 @@ func main() {
 	go s.Frames(frames, errc)
 
 	srv := NewTakServer(*listen, pic, cfg)
-	go func() { log.Fatal(srv.Serve()) }()
+	if *listen != "" {
+		go func() { log.Fatal(srv.Serve()) }()
+	} else {
+		log.Printf("tak: TCP listener disabled (-listen empty)")
+	}
+
+	var udp *UdpSender
+	if *udpAddr != "" {
+		u, err := NewUdpSender(*udpAddr, *udpIface, *udpTTL, *udpInterval, *udpPace)
+		if err != nil {
+			log.Fatalf("udp: %v", err)
+		}
+		defer u.Close()
+		udp = u
+		via := *udpIface
+		if via == "" {
+			via = "kernel default route -- set -udp-iface if markers do not arrive"
+		}
+		log.Printf("udp: sending to %s via %s, ttl %d, sweep every %s", *udpAddr, via, *udpTTL, *udpInterval)
+		go udp.Loop(srv.dump)
+	}
 
 	if err := s.Send(appStart(*appName)); err != nil {
 		log.Fatalf("APP_START: %v", err)
@@ -124,12 +149,12 @@ func main() {
 			if !ok {
 				log.Fatal("radio: serial closed")
 			}
-			handleFrame(p, pic, srv, cfg)
+			handleFrame(p, pic, srv, udp, cfg)
 		}
 	}
 }
 
-func handleFrame(p []byte, pic *Picture, srv *TakServer, cfg *Config) {
+func handleFrame(p []byte, pic *Picture, srv *TakServer, udp *UdpSender, cfg *Config) {
 	if len(p) == 0 {
 		return
 	}
@@ -156,7 +181,11 @@ func handleFrame(p []byte, pic *Picture, srv *TakServer, cfg *Config) {
 		pic.PutContact(c)
 		if c.HasPosition() {
 			// Push the single changed marker immediately; do not wait for refresh.
-			srv.Broadcast(Marker(markerFor(c, cfg), time.Now()))
+			ev := Marker(markerFor(c, cfg), time.Now())
+			srv.Broadcast(ev)
+			if udp != nil {
+				udp.Send(ev)
+			}
 		}
 	}
 }
