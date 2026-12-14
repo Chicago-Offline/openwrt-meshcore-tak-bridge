@@ -22,6 +22,7 @@ const (
 	respContactsStart = 0x02
 	respDeviceInfo    = 0x0d
 	respCurrTime      = 0x09
+	respCliReply      = 0x1d // v14+, reply to CMD_RUN_CLI_COMMAND
 )
 
 // MeshCore advert types.
@@ -131,6 +132,12 @@ type SelfInfo struct {
 	BwHz     uint32
 	SF, CR   byte
 	Name     string
+
+	// Raw micro-degree integers exactly as they came off the wire. Float
+	// comparison is fine here (the conversion is deterministic), but keeping the
+	// ints makes "did this value change at all" unambiguous for the liveness
+	// check in SetSelf, and lets /selfinfo report the wire value verbatim.
+	LatRaw, LonRaw int32
 }
 
 // parseSelfInfo decodes RESP_CODE_SELF_INFO (73 bytes on fw v1.19.0), verified on wire.
@@ -146,6 +153,8 @@ func parseSelfInfo(p []byte) (*SelfInfo, error) {
 		PubKey:  key,
 		Lat:     float64(int32(binary.LittleEndian.Uint32(p[36:40]))) / 1e6,
 		Lon:     float64(int32(binary.LittleEndian.Uint32(p[40:44]))) / 1e6,
+		LatRaw:  int32(binary.LittleEndian.Uint32(p[36:40])),
+		LonRaw:  int32(binary.LittleEndian.Uint32(p[40:44])),
 		FreqKHz: binary.LittleEndian.Uint32(p[48:52]),
 		BwHz:    binary.LittleEndian.Uint32(p[52:56]),
 		SF:      p[56],
@@ -166,6 +175,16 @@ type Picture struct {
 	mu       sync.RWMutex
 	contacts map[string]*Contact
 	self     *SelfInfo
+
+	// SELF_INFO liveness tracking. The position in SELF_INFO is the node's last
+	// STORED advert, which on a GPS-less or unlocked node never changes. Counting
+	// observations against position changes is the only way to tell a live fix
+	// from a frozen constant without trusting the radio's own claims.
+	selfObs        int
+	selfChanges    int
+	selfFirstSeen  time.Time
+	selfLastSeen   time.Time
+	selfLastChange time.Time
 }
 
 func NewPicture() *Picture { return &Picture{contacts: map[string]*Contact{}} }
@@ -179,7 +198,25 @@ func (p *Picture) PutContact(c *Contact) {
 func (p *Picture) SetSelf(s *SelfInfo) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	now := time.Now().UTC()
+	if p.selfObs == 0 {
+		p.selfFirstSeen = now
+	} else if p.self != nil && (p.self.LatRaw != s.LatRaw || p.self.LonRaw != s.LonRaw) {
+		p.selfChanges++
+		p.selfLastChange = now
+	}
+	p.selfObs++
+	p.selfLastSeen = now
 	p.self = s
+}
+
+// SelfStats reports how many SELF_INFO frames have been seen and how often the
+// position actually moved. Zero changes over many observations means the radio is
+// republishing a stored constant, not reporting a GPS fix.
+func (p *Picture) SelfStats() (obs, changes int, first, last, lastChange time.Time) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.selfObs, p.selfChanges, p.selfFirstSeen, p.selfLastSeen, p.selfLastChange
 }
 
 func (p *Picture) Self() *SelfInfo {

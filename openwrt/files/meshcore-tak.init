@@ -58,6 +58,8 @@ start_bridge() {
 	append_arg "$cfg" refresh       -refresh        '5m'
 	append_arg "$cfg" poll          -poll           '60s'
 	append_arg "$cfg" app_name      -app-name       'tak'
+	append_arg "$cfg" status        -status
+	append_arg "$cfg" self_poll     -self-poll
 	append_arg "$cfg" udp           -udp
 	append_arg "$cfg" udp_iface     -udp-iface
 	append_arg "$cfg" udp_format    -udp-format

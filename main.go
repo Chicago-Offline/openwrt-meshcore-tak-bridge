@@ -32,11 +32,22 @@ const (
 )
 
 // Companion protocol commands.
+//
+// 🔴 SELF_INFO (resp 0x05) is the reply to APP_START, *not* to DEVICE_QUERY.
+// MeshCore firmware, examples/companion_radio/MyMesh.cpp:
+//
+//	#define RESP_CODE_SELF_INFO    5   // reply to CMD_APP_START
+//	#define RESP_CODE_DEVICE_INFO  13  // a reply to CMD_DEVICE_QUERY
+//
+// DEVICE_QUERY returns firmware version, build date and manufacturer, and
+// carries no position at all. Re-reading the radio's position therefore means
+// re-sending APP_START.
 const (
 	cmdAppStart      = 0x01
 	cmdGetContacts   = 0x04
 	cmdGetDeviceTime = 0x05
 	cmdDeviceQuery   = 0x16
+	cmdRunCliCommand = 0x42 // 66, v14+
 )
 
 func appStart(name string) []byte {
@@ -49,12 +60,14 @@ func appStart(name string) []byte {
 func main() {
 	dev := flag.String("dev", "/dev/ttyACM0", "MeshCore companion serial device")
 	listen := flag.String("listen", "0.0.0.0:8087", "TAK stream listen address")
+	statusAddr := flag.String("status", "0.0.0.0:8088", "HTTP diagnostics listen address, /selfinfo and /healthz (empty = off)")
 	team := flag.String("team", "Cyan", "ATAK team colour for companion nodes")
 	relayIcon := flag.String("repeater-icon", "", "iconset path for repeaters")
 	roomIcon := flag.String("room-icon", "", "iconset path for room servers")
 	maxAge := flag.Duration("max-age", 0, "hide nodes whose last advert is older than this (0 = no limit)")
 	refresh := flag.Duration("refresh", 5*time.Minute, "marker refresh interval (stale is 10m)")
 	poll := flag.Duration("poll", 60*time.Second, "contact list poll interval")
+	selfPoll := flag.Duration("self-poll", 0, "re-query SELF_INFO this often; samples the radio position over time so /selfinfo can tell a live GPS fix from a stored constant (0 = only at startup)")
 	appName := flag.String("app-name", "tak", "name reported to the radio")
 	selfMode := flag.String("self", selfOff, "publish bridge's own marker: off | fixed | radio")
 	selfLat := flag.Float64("self-lat", 0, "latitude for -self=fixed")
@@ -109,6 +122,25 @@ func main() {
 		log.Printf("tak: TCP listener disabled (-listen empty)")
 	}
 
+	if *statusAddr != "" {
+		// APP_START is what makes the radio re-emit SELF_INFO; the reply lands on
+		// the normal frame path and updates the Picture. DEVICE_QUERY does NOT --
+		// it answers with DEVICE_INFO, which carries no position.
+		//
+		// ⚠ Firmware side effect: the APP_START handler clears _iter_started, which
+		// aborts an in-flight contacts sweep. Keep this off the -poll cadence.
+		refresh := func() error { return s.Send(appStart(*appName)) }
+		runCli := func(cmd string) (string, error) {
+			return cliBus.Run(s, cmd, 3*time.Second)
+		}
+		st := NewStatusServer(*statusAddr, pic, cfg, refresh, runCli)
+		go func() {
+			if err := st.Serve(); err != nil {
+				log.Printf("status: %v", err)
+			}
+		}()
+	}
+
 	switch *udpFormat {
 	case fmtXML, fmtProtobuf, fmtBoth:
 	default:
@@ -148,6 +180,21 @@ func main() {
 		}
 	}()
 
+	if *selfPoll > 0 {
+		log.Printf("radio: sampling SELF_INFO every %s", *selfPoll)
+		go func() {
+			t := time.NewTicker(*selfPoll)
+			defer t.Stop()
+			for range t.C {
+				// APP_START, not DEVICE_QUERY: only APP_START makes the radio
+				// re-send SELF_INFO (the one frame carrying lat/lon).
+				if err := s.Send(appStart(*appName)); err != nil {
+					log.Printf("radio: self poll failed: %v", err)
+				}
+			}
+		}()
+	}
+
 	for {
 		select {
 		case err := <-errc:
@@ -166,6 +213,9 @@ func handleFrame(p []byte, pic *Picture, srv *TakServer, udp *UdpSender, cfg *Co
 		return
 	}
 	switch p[0] {
+	case respCliReply:
+		cliBus.Post(string(trimNul(p[1:])))
+
 	case respSelfInfo:
 		si, err := parseSelfInfo(p)
 		if err != nil {
