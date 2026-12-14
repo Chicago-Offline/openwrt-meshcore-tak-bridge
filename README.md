@@ -7,7 +7,7 @@ One radio feeds every client on the WLAN. This is the router model, not the
 Android-loopback model the reference implementation uses.
 
 > **Not the same project as [Colorado-Mesh/meshcore-tak-bridge](https://github.com/Colorado-Mesh/meshcore-tak-bridge).**
-> That one is an Android app in Kotlin: it runs on the phone next to ATAK, holds
+> But, very much inspired by it.  That one is an Android app in Kotlin: it runs on the phone next to ATAK, holds
 > its own radio, and serves CoT over `127.0.0.1` to that one device.
 > This is a Go daemon on the router — no JVM, a 2.3 MB static aarch64 binary, and
 > one radio covering every ATAK client on the WLAN instead of one radio per person.
