@@ -24,6 +24,9 @@ type Config struct {
 	SelfCot      string
 }
 
+// How often to retry a UDP sender that could not be created at startup.
+const udpRetry = 30 * time.Second
+
 // Self marker modes.
 const (
 	selfOff   = "off"
@@ -80,6 +83,8 @@ func main() {
 	udpTTL := flag.Int("udp-ttl", 1, "multicast TTL (1 = this link only)")
 	udpInterval := flag.Duration("udp-interval", 60*time.Second, "UDP full-picture sweep interval (stale is 10m)")
 	udpPace := flag.Duration("udp-pace", 5*time.Millisecond, "delay between UDP datagrams; wifi multicast drops bursts")
+	nmeaAddr := flag.String("nmea", "", "serve NMEA 0183 for gpsd on this address, e.g. 127.0.0.1:2948 (empty = off; NOT 2947, that is gpsd's own client port)")
+	nmeaInterval := flag.Duration("nmea-interval", time.Second, "NMEA sentence interval")
 	flag.Parse()
 
 	cfg := &Config{
@@ -147,20 +152,57 @@ func main() {
 		log.Fatalf("-udp-format must be %s, %s or %s (got %q)", fmtProtobuf, fmtXML, fmtBoth, *udpFormat)
 	}
 
+	// 🔴 A UDP dial failure must NOT be fatal.
+	//
+	// Learned on R2, 2026-12-14: the router was moved to a spot with no wired
+	// uplink, so it lost its default route. Dialling 239.2.3.1 then failed with
+	// "network is unreachable" and log.Fatalf killed the whole bridge -- TAK
+	// listener, status server, radio link and all -- into a procd respawn loop,
+	// even though every one of those was healthy and the serial radio was fine.
+	// One unreachable multicast group should cost exactly one feature.
 	var udp *UdpSender
 	if *udpAddr != "" {
-		u, err := NewUdpSender(*udpAddr, *udpIface, *udpFormat, *udpTTL, *udpInterval, *udpPace)
-		if err != nil {
-			log.Fatalf("udp: %v", err)
-		}
-		defer u.Close()
-		udp = u
 		via := *udpIface
 		if via == "" {
 			via = "kernel default route -- set -udp-iface if markers do not arrive"
 		}
-		log.Printf("udp: sending %s to %s via %s, ttl %d, sweep every %s", *udpFormat, *udpAddr, via, *udpTTL, *udpInterval)
-		go udp.Loop(func() []MarkerSpec { return pic.Markers(cfg, time.Now()) })
+		dial := func() (*UdpSender, error) {
+			return NewUdpSender(*udpAddr, *udpIface, *udpFormat, *udpTTL, *udpInterval, *udpPace)
+		}
+		u, err := dial()
+		if err != nil {
+			log.Printf("udp: %v -- CoT multicast disabled, retrying every %s. "+
+				"A router with no default route needs a multicast route, e.g. "+
+				"ip route add 224.0.0.0/4 dev <iface>", err, udpRetry)
+			go func() {
+				for range time.Tick(udpRetry) {
+					u, err := dial()
+					if err != nil {
+						continue
+					}
+					log.Printf("udp: recovered, sending %s to %s via %s, ttl %d, sweep every %s",
+						*udpFormat, *udpAddr, via, *udpTTL, *udpInterval)
+					go u.Loop(func() []MarkerSpec { return pic.Markers(cfg, time.Now()) })
+					return
+				}
+			}()
+		} else {
+			defer u.Close()
+			udp = u
+			log.Printf("udp: sending %s to %s via %s, ttl %d, sweep every %s", *udpFormat, *udpAddr, via, *udpTTL, *udpInterval)
+			go udp.Loop(func() []MarkerSpec { return pic.Markers(cfg, time.Now()) })
+		}
+	}
+
+	if *nmeaAddr != "" {
+		nm := NewNmeaServer(*nmeaAddr, pic, func(cmd string) (string, error) {
+			return cliBus.Run(s, cmd, 3*time.Second)
+		}, *nmeaInterval)
+		go func() {
+			if err := nm.Serve(); err != nil {
+				log.Printf("nmea: %v", err)
+			}
+		}()
 	}
 
 	if err := s.Send(appStart(*appName)); err != nil {
