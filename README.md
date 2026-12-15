@@ -174,6 +174,20 @@ hides them without touching the radio.
 
 See `openwrt/files/meshcore-tak.config`; every option is commented.
 
+### Marker icons
+
+Repeaters use ATAK's built-in Responder Icons radio symbol and room servers use
+the Default iconset's white office symbol. Their CoT types remain installations;
+companions and sensors are unchanged. The icon paths must exist on each client:
+if an ATAK installation lacks those iconsets, install them or select another
+available path.
+
+Set `repeater_icon` or `room_icon` to an ATAK `iconset-uid/group/filename` path
+to override the corresponding icon. Leave the option empty for the bridge
+default, or set it to `none` to use the ordinary CoT installation symbol.
+Restart the bridge after changing settings. The command-line equivalents are
+`-repeater-icon` and `-room-icon`; they also accept `none`.
+
 ## License and attribution
 
 GPL-3.0-or-later. See `LICENSE`.

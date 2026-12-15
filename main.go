@@ -27,6 +27,18 @@ type Config struct {
 // How often to retry a UDP sender that could not be created at startup.
 const udpRetry = 30 * time.Second
 
+const (
+	defaultRepeaterIcon = "de450cbf-2ffc-47fb-bd2b-ba2db89b035e/Incident/Communication-Ops-Generic.png"
+	defaultRoomIcon     = "34ae1613-9645-4222-a9d2-e5f243dea2865/Buildings/office.png"
+)
+
+func iconPath(path string) string {
+	if path == "none" {
+		return ""
+	}
+	return path
+}
+
 // Self marker modes.
 const (
 	selfOff   = "off"
@@ -65,8 +77,8 @@ func main() {
 	listen := flag.String("listen", "0.0.0.0:8087", "TAK stream listen address")
 	statusAddr := flag.String("status", "0.0.0.0:8088", "HTTP diagnostics listen address, /selfinfo and /healthz (empty = off)")
 	team := flag.String("team", "Cyan", "ATAK team colour for companion nodes")
-	relayIcon := flag.String("repeater-icon", "", "iconset path for repeaters")
-	roomIcon := flag.String("room-icon", "", "iconset path for room servers")
+	relayIcon := flag.String("repeater-icon", defaultRepeaterIcon, "iconset path for repeaters (none disables)")
+	roomIcon := flag.String("room-icon", defaultRoomIcon, "iconset path for room servers (none disables)")
 	maxAge := flag.Duration("max-age", 0, "hide nodes whose last advert is older than this (0 = no limit)")
 	refresh := flag.Duration("refresh", 5*time.Minute, "marker refresh interval (stale is 10m)")
 	poll := flag.Duration("poll", 60*time.Second, "contact list poll interval")
@@ -88,7 +100,7 @@ func main() {
 	flag.Parse()
 
 	cfg := &Config{
-		Team: *team, RepeaterIcon: *relayIcon, RoomIcon: *roomIcon,
+		Team: *team, RepeaterIcon: iconPath(*relayIcon), RoomIcon: iconPath(*roomIcon),
 		MaxAge: *maxAge, Refresh: *refresh,
 		SelfMode: *selfMode, SelfLat: *selfLat, SelfLon: *selfLon,
 		SelfCallsign: *selfCall, SelfCot: *selfCot,

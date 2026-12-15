@@ -175,11 +175,11 @@ return view.extend({
 		o.validate = function (sid, v) { return validDuration(v) || _('Expected a duration such as 5m'); };
 
 		o = s.taboption('markers', form.Value, 'repeater_icon', _('Repeater icon'),
-			_('Optional ATAK iconset path for repeater nodes. Leave empty for the default installation atom.'));
+			_('ATAK iconset path for repeater nodes. Empty uses the built-in radio icon; enter <code>none</code> for the CoT installation icon. Custom iconsets must be installed on each client.'));
 		o.optional = true;
 
 		o = s.taboption('markers', form.Value, 'room_icon', _('Room server icon'),
-			_('Optional ATAK iconset path for room server nodes.'));
+			_('ATAK iconset path for room server nodes. Empty uses the built-in office icon; enter <code>none</code> for the CoT installation icon. Custom iconsets must be installed on each client.'));
 		o.optional = true;
 
 		/* --- Self marker --- */
