@@ -52,7 +52,7 @@ return view.extend({
 		var m, s, o;
 
 		m = new form.Map('meshcore-tak', _('MeshCore → TAK Bridge'),
-			_('Reads a MeshCore companion radio over USB CDC-ACM and serves Cursor on Target to ATAK / WinTAK clients on the LAN. Mesh contacts become CoT markers. One radio feeds every client on the network.'));
+			_('Reads a MeshCore companion radio over USB serial and serves Cursor on Target to ATAK / WinTAK clients on the LAN. Mesh contacts become CoT markers. One radio feeds every client on the network.'));
 
 		/* ---- status ------------------------------------------------- */
 		s = m.section(form.TypedSection, '_status', _('Status'));
@@ -88,10 +88,12 @@ return view.extend({
 		o.rmempty = false;
 
 		o = s.taboption('general', form.Value, 'device', _('Serial device'),
-			_('Companion radio USB CDC-ACM port. Check with <code>ls -l /dev/ttyACM*</code>. If a USB GPS is also attached it may claim ttyACM0 and the radio lands on ttyACM1.'));
+			_('Companion radio serial port. CDC-ACM radios use <code>/dev/ttyACM0</code>; CP210x radios such as Heltec V3 use <code>/dev/ttyUSB0</code>.'));
 		o.default = '/dev/ttyACM0';
 		o.value('/dev/ttyACM0');
 		o.value('/dev/ttyACM1');
+		o.value('/dev/ttyUSB0');
+		o.value('/dev/ttyUSB1');
 		o.rmempty = false;
 
 		o = s.taboption('general', form.Value, 'listen_addr', _('TCP listen address'),
@@ -184,7 +186,7 @@ return view.extend({
 
 		/* --- Self marker --- */
 		o = s.taboption('self', form.ListValue, 'self', _('Publish a marker for this router'),
-			_('<strong>radio</strong> uses the position the radio reports, which is its last <em>stored advert</em> and <strong>not a live GPS fix</strong>. A node that has not acquired since power-up reports wherever it last ran — possibly another continent. Only use it if the radio GPS is known good.'));
+			_('<strong>radio</strong> uses the position the radio reports, which is its last <em>stored advert</em> and <strong>not a live GPS fix</strong>. A node that has not acquired since power-up reports wherever it last ran — possibly another continent. For a Heltec V3 or other radio without GPS, use fixed coordinates.'));
 		o.value('off',   _('Off'));
 		o.value('fixed', _('Fixed coordinates — correct for a fixed install'));
 		o.value('radio', _('From radio advert — may be stale'));

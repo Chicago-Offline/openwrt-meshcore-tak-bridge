@@ -1,7 +1,7 @@
 # openwrt-meshcore-tak-bridge
 
 Serves Cursor on Target to ATAK/WinTAK clients from a MeshCore companion radio
-attached to an OpenWrt router over USB CDC-ACM.
+attached to an OpenWrt router over USB serial.
 
 One radio feeds every client on the WLAN. This is the router model, not the
 Android-loopback model the reference implementation uses.
@@ -36,13 +36,16 @@ scp openwrt/files/meshcore-tak.init   root@ROUTER:/etc/init.d/meshcore-tak
 scp openwrt/files/meshcore-tak.config root@ROUTER:/etc/config/meshcore-tak
 ssh root@ROUTER '
   chmod 755 /usr/bin/meshcore-tak-bridge /etc/init.d/meshcore-tak
-  echo cdc-acm > /etc/modules.d/usb-acm        # /dev/ttyACM0 across reboots
   uci set meshcore-tak.main.enabled=1 && uci commit meshcore-tak
   /etc/init.d/meshcore-tak enable
   /etc/init.d/meshcore-tak start'
 ```
 
-Requires `kmod-usb-acm`. Build as a real package with `openwrt/Makefile` in an
+Requires `kmod-usb-acm` for CDC-ACM radios and/or `kmod-usb-serial-cp210x` for CP210x radios.
+For a CP210x device such as the tested Heltec V3, set
+`meshcore-tak.main.device` to the enumerated port, typically `/dev/ttyUSB0`,
+before starting the service. Kernel packages provide their own module-loading configuration.
+Build as a real package with `openwrt/Makefile` in an
 SDK — note 25.12+ produces an **.apk**, not an .ipk; the package manager changed.
 
 Cross-compile:
@@ -155,6 +158,23 @@ that unconditionally plants the router 2,900 km from where it is.
 | `off` | no marker for this router (default) |
 | `fixed` | publish at `self_lat`/`self_lon`. **Correct for a fixed install.** The init script refuses to start if either is missing. |
 | `radio` | use the radio's reported position. Only if its GPS is known good; remarks are tagged "may be stale". |
+
+### Heltec V3 and radios without GPS
+
+A Heltec V3 with no GPS or another companion radio that has no location provider
+does not report a live fix. Its `SELF_INFO` position is the static advert position
+stored in the radio preferences, or a stale saved value if that preference has not
+been set.
+
+For a fixed test or installation, set `option self 'fixed'` and enter the surveyed
+house or site coordinates in `self_lat` and `self_lon`. Do not use `radio` mode or
+enable NMEA/gpsd for a radio that reports `NO GPS`. The bridge will publish the
+fixed marker even though the radio has no GPS data.
+
+When the optional status listener is enabled, inspect the reported coordinates
+with `/selfinfo?refresh=1`. An unchanged position alone does not establish a
+live GPS fix. The fixed bridge marker should use surveyed coordinates rather than
+relying on a possibly stale radio advert.
 
 The same caching explains stale peers: a companion carries adverts from wherever it
 last ran (this one holds Bay Area repeaters dated 2024-09-11). `option max_age '72h'`

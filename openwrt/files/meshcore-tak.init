@@ -1,6 +1,6 @@
 #!/bin/sh /etc/rc.common
 # MeshCore -> TAK (Cursor on Target) bridge
-# Reads a MeshCore companion radio over USB CDC-ACM and serves CoT to ATAK
+# Reads a MeshCore companion radio over USB serial and serves CoT to ATAK
 # clients on the LAN. One radio feeds every client; this is not the Android
 # loopback model.
 
@@ -27,7 +27,7 @@ start_bridge() {
 
 	config_get device "$cfg" device '/dev/ttyACM0'
 	if [ ! -c "$device" ]; then
-		logger -t meshcore-tak -p daemon.err "serial device $device not present; is kmod-usb-acm loaded?"
+		logger -t meshcore-tak -p daemon.err "serial device $device not present; is kmod-usb-acm or kmod-usb-serial-cp210x loaded?"
 		return 1
 	fi
 

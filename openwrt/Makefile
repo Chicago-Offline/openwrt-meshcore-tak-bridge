@@ -46,11 +46,11 @@ define Package/meshcore-tak-bridge
   SUBMENU:=Mesh networking
   TITLE:=MeshCore to TAK (Cursor on Target) bridge
   URL:=https://github.com/Chicago-Offline/openwrt-meshcore-tak-bridge
-  DEPENDS:=+kmod-usb-acm
+  DEPENDS:=+kmod-usb-acm +kmod-usb-serial-cp210x
 endef
 
 define Package/meshcore-tak-bridge/description
-  Reads a MeshCore companion radio over USB CDC-ACM and serves Cursor on Target
+  Reads a MeshCore companion radio over USB serial and serves Cursor on Target
   to ATAK/WinTAK clients on the LAN. Mesh contacts become CoT markers: companion
   nodes map to person atoms, sensors to sensor atoms, repeaters and room servers
   to installation atoms. One radio feeds every client on the network.
